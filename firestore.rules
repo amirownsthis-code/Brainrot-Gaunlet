@@ -1,0 +1,384 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ------------------------------------------------------------------
+    // Global Safety Net (Default Deny)
+    // ------------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Global Primitives & RBAC Helpers
+    // ------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUid(uid) {
+      return uid is string && uid.size() >= 1 && uid.size() <= 128 && uid.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'heisenbergb2b@gmail.com';
+    }
+
+    function hasRoleDoc(uid) {
+      return exists(/databases/$(database)/documents/roles/$(uid));
+    }
+
+    function getRoleDoc(uid) {
+      return get(/databases/$(database)/documents/roles/$(uid)).data;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() && hasRoleDoc(request.auth.uid) && getRoleDoc(request.auth.uid).role == 'admin'
+      );
+    }
+
+    function isModerator() {
+      return isAdmin() || (
+        isVerified() && hasRoleDoc(request.auth.uid) && getRoleDoc(request.auth.uid).role == 'moderator'
+      );
+    }
+
+    function isNotBanned(uid) {
+      return !exists(/databases/$(database)/documents/users/$(uid)) ||
+        get(/databases/$(database)/documents/users/$(uid)).data.banned == false;
+    }
+
+    // ------------------------------------------------------------------
+    // Validation Blueprints (Used on BOTH create and update)
+    // ------------------------------------------------------------------
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'banned', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'banned', 'createdAt', 'updatedAt'])
+        && isValidUid(data.uid)
+        && data.uid == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 48
+        && data.role in ['player', 'moderator', 'admin']
+        && data.banned is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoleAssignment(data, userId) {
+      return data.keys().hasAll(['uid', 'role', 'grantedBy', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'role', 'grantedBy', 'updatedAt'])
+        && isValidUid(data.uid)
+        && data.uid == userId
+        && data.role in ['moderator', 'admin']
+        && isValidUid(data.grantedBy)
+        && data.grantedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicPlayer(data, playerId) {
+      return data.keys().hasAll([
+          'ownerId', 'displayName', 'bestIq', 'levelsCleared', 'highestLevel',
+          'totalBamboozles', 'bestTimeSec', 'diagnosis', 'isFlagged', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'displayName', 'bestIq', 'levelsCleared', 'highestLevel',
+          'totalBamboozles', 'bestTimeSec', 'diagnosis', 'isFlagged', 'createdAt', 'updatedAt'
+        ])
+        && isValidUid(data.ownerId)
+        && data.ownerId == playerId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32
+        && data.bestIq is int && data.bestIq >= -9999 && data.bestIq <= 100
+        && data.levelsCleared is int && data.levelsCleared >= 0 && data.levelsCleared <= 67
+        && data.highestLevel is int && data.highestLevel >= 1 && data.highestLevel <= 67
+        && data.totalBamboozles is int && data.totalBamboozles >= 0 && data.totalBamboozles <= 100000
+        && data.bestTimeSec is int && data.bestTimeSec >= 0 && data.bestTimeSec <= 86400
+        && data.diagnosis is string && data.diagnosis.size() >= 1 && data.diagnosis.size() <= 64
+        && data.isFlagged is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerProgress(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'currentLevel', 'unlockedLevel', 'clearedLevels',
+          'bestRunIq', 'totalBamboozles', 'completedRuns', 'preferredMode', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'currentLevel', 'unlockedLevel', 'clearedLevels',
+          'bestRunIq', 'totalBamboozles', 'completedRuns', 'preferredMode', 'createdAt', 'updatedAt'
+        ])
+        && isValidUid(data.ownerId)
+        && data.ownerId == userId
+        && data.currentLevel is int && data.currentLevel >= 1 && data.currentLevel <= 67
+        && data.unlockedLevel is int && data.unlockedLevel >= 1 && data.unlockedLevel <= 67
+        && data.clearedLevels is list && data.clearedLevels.size() <= 67
+        && (data.clearedLevels.size() == 0 || (data.clearedLevels[0] is int && data.clearedLevels[0] >= 1 && data.clearedLevels[0] <= 67))
+        && data.bestRunIq is int && data.bestRunIq >= -9999 && data.bestRunIq <= 100
+        && data.totalBamboozles is int && data.totalBamboozles >= 0 && data.totalBamboozles <= 100000
+        && data.completedRuns is int && data.completedRuns >= 0 && data.completedRuns <= 10000
+        && data.preferredMode in ['NORMAL', 'HARDCORE']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLevelReport(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'levelId', 'category', 'message', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'levelId', 'category', 'message', 'status', 'resolutionNote', 'createdAt', 'updatedAt'])
+        && isValidUid(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 32
+        && data.levelId is int && data.levelId >= 1 && data.levelId <= 67
+        && data.category in ['bug', 'unfair', 'idea', 'typo']
+        && data.message is string && data.message.size() >= 5 && data.message.size() <= 320
+        && data.status in ['open', 'reviewing', 'resolved', 'dismissed']
+        && (!('resolutionNote' in data) || (data.resolutionNote is string && data.resolutionNote.size() <= 200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLevelConfig(data, levelId) {
+      return data.keys().hasAll(['levelId', 'enabled', 'bonusHint', 'note', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['levelId', 'enabled', 'bonusHint', 'note', 'updatedBy', 'updatedAt'])
+        && data.levelId is int && data.levelId >= 1 && data.levelId <= 67
+        && string(data.levelId) == levelId
+        && data.enabled is bool
+        && data.bonusHint is string && data.bonusHint.size() <= 200
+        && data.note is string && data.note.size() <= 160
+        && isValidUid(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorId', 'actorRole', 'action', 'targetId', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['actorId', 'actorRole', 'action', 'targetId', 'summary', 'createdAt'])
+        && isValidUid(data.actorId)
+        && data.actorId == request.auth.uid
+        && data.actorRole in ['moderator', 'admin']
+        && data.action is string && data.action.size() >= 3 && data.action.size() <= 64
+        && isValidId(data.targetId)
+        && data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 240
+        && data.createdAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // /users/{userId} — Private PII Account Records
+    // ------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() && existing().uid is string;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().email == request.auth.token.email
+        && incoming().role == 'player'
+        && incoming().banned == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isVerified()
+        && isValidUserAccount(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'banned', 'displayName', 'updatedAt'])) ||
+          (isOwner(userId) && incoming().role == existing().role && incoming().banned == existing().banned
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // ----------------------------------------------------------------
+      // /users/{userId}/progress/{saveId} — Owner Cloud Save (Master Gate)
+      // ----------------------------------------------------------------
+      match /progress/{saveId} {
+        allow get: if isValidId(userId) && isValidId(saveId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin()) && existing().ownerId == userId;
+
+        allow create: if isValidId(userId) && isValidId(saveId)
+          && isOwner(userId)
+          && isValidPlayerProgress(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && isNotBanned(userId);
+
+        allow update: if isValidId(userId) && isValidId(saveId)
+          && isVerified()
+          && isValidPlayerProgress(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && (
+            (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+              'currentLevel', 'unlockedLevel', 'clearedLevels', 'bestRunIq',
+              'totalBamboozles', 'completedRuns', 'preferredMode', 'updatedAt'
+            ])) ||
+            (isOwner(userId) && isNotBanned(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'currentLevel', 'unlockedLevel', 'clearedLevels', 'bestRunIq',
+              'totalBamboozles', 'completedRuns', 'preferredMode', 'updatedAt'
+            ]))
+          );
+
+        allow delete: if isValidId(userId) && isValidId(saveId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // /roles/{userId} — Trusted RBAC Lookup Table (Admin-Only Writes)
+    // ------------------------------------------------------------------
+    match /roles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() && existing().uid is string;
+
+      allow create: if isValidId(userId)
+        && isAdmin()
+        && isValidRoleAssignment(incoming(), userId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isAdmin()
+        && isValidRoleAssignment(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'grantedBy', 'updatedAt']);
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // /players/{playerId} — PII-Free Public Leaderboard Profiles
+    // ------------------------------------------------------------------
+    match /players/{playerId} {
+      allow get: if isValidId(playerId) && isSignedIn();
+      allow list: if (isSignedIn() && existing().isFlagged == false && existing().levelsCleared >= 0)
+        || (isModerator() && existing().ownerId is string);
+
+      allow create: if isValidId(playerId)
+        && isOwner(playerId)
+        && isValidPublicPlayer(incoming(), playerId)
+        && incoming().isFlagged == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(playerId))
+        && isNotBanned(playerId);
+
+      allow update: if isValidId(playerId)
+        && isVerified()
+        && isValidPublicPlayer(incoming(), playerId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isModerator() && incoming().diff(existing()).affectedKeys().hasOnly(['isFlagged', 'updatedAt'])) ||
+          (isOwner(playerId) && isNotBanned(playerId) && incoming().isFlagged == existing().isFlagged
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'bestIq', 'levelsCleared', 'highestLevel',
+              'totalBamboozles', 'bestTimeSec', 'diagnosis', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isValidId(playerId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // /reports/{reportId} — Player Bug & Feedback Reports
+    // ------------------------------------------------------------------
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && (isModerator() || (isVerified() && existing().authorId == request.auth.uid));
+      allow list: if (isModerator() && existing().levelId >= 1)
+        || (isVerified() && existing().authorId == request.auth.uid);
+
+      allow create: if isValidId(reportId)
+        && isVerified()
+        && isValidLevelReport(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().status == 'open'
+        && !('resolutionNote' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isNotBanned(request.auth.uid);
+
+      allow update: if isValidId(reportId)
+        && isVerified()
+        && isValidLevelReport(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().levelId == existing().levelId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolutionNote', 'updatedAt'])) ||
+          (isModerator() && existing().status in ['open', 'reviewing']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolutionNote', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(reportId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // /levelConfig/{levelId} — Live-Ops Level Tuning (Admin Write Only)
+    // ------------------------------------------------------------------
+    match /levelConfig/{levelId} {
+      allow get: if isValidId(levelId) && isSignedIn();
+      allow list: if isSignedIn() && existing().levelId >= 1 && existing().levelId <= 67;
+
+      allow create: if isValidId(levelId)
+        && isAdmin()
+        && isValidLevelConfig(incoming(), levelId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(levelId)
+        && isAdmin()
+        && isValidLevelConfig(incoming(), levelId)
+        && incoming().levelId == existing().levelId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'bonusHint', 'note', 'updatedBy', 'updatedAt']);
+
+      allow delete: if isValidId(levelId) && isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // /auditLogs/{logId} — Immutable Moderation/Admin Action Trail
+    // ------------------------------------------------------------------
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isModerator();
+      allow list: if isModerator() && existing().actorId is string;
+
+      allow create: if isValidId(logId)
+        && isModerator()
+        && isValidAuditLog(incoming())
+        && incoming().createdAt == request.time
+        && (
+          (incoming().actorRole == 'admin' && isAdmin()) ||
+          (incoming().actorRole == 'moderator' && !isAdmin())
+        );
+
+      allow update, delete: if false;
+    }
+  }
+}

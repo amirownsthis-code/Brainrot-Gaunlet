@@ -1,0 +1,6 @@
+{
+  "name": "Brainrot Gauntlet",
+  "description": "A funny, annoying, tricky, and confusing 14-stage brainrot puzzle gauntlet that roasts every wrong move.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

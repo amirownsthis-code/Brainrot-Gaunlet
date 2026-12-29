@@ -1,0 +1,143 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private user account record storing PII and moderation flags. Readable only by owner or admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 180 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "role": { "type": "string", "enum": ["player", "moderator", "admin"] },
+        "banned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "banned", "createdAt", "updatedAt"]
+    },
+    "RoleAssignment": {
+      "title": "RoleAssignment",
+      "description": "Server-trusted RBAC role document controlled strictly by admins.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["moderator", "admin"] },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "grantedBy", "updatedAt"]
+    },
+    "PublicPlayer": {
+      "title": "PublicPlayer",
+      "description": "PII-free public leaderboard entry for signed-in players.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "bestIq": { "type": "number" },
+        "levelsCleared": { "type": "number" },
+        "highestLevel": { "type": "number" },
+        "totalBamboozles": { "type": "number" },
+        "bestTimeSec": { "type": "number" },
+        "diagnosis": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "isFlagged": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "displayName", "bestIq", "levelsCleared", "highestLevel", "totalBamboozles", "bestTimeSec", "diagnosis", "isFlagged", "createdAt", "updatedAt"]
+    },
+    "PlayerProgress": {
+      "title": "PlayerProgress",
+      "description": "Owner-only cloud save storing unlocked levels and completed level IDs (bounded 1..67).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "currentLevel": { "type": "number" },
+        "unlockedLevel": { "type": "number" },
+        "clearedLevels": { "type": "array", "description": "Bounded list of cleared level numbers (max 67)." },
+        "bestRunIq": { "type": "number" },
+        "totalBamboozles": { "type": "number" },
+        "completedRuns": { "type": "number" },
+        "preferredMode": { "type": "string", "enum": ["NORMAL", "HARDCORE"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "currentLevel", "unlockedLevel", "clearedLevels", "bestRunIq", "totalBamboozles", "completedRuns", "preferredMode", "createdAt", "updatedAt"]
+    },
+    "LevelReport": {
+      "title": "LevelReport",
+      "description": "Player-submitted feedback or bug report for a specific level (1..67).",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "levelId": { "type": "number" },
+        "category": { "type": "string", "enum": ["bug", "unfair", "idea", "typo"] },
+        "message": { "type": "string", "minLength": 5, "maxLength": 320 },
+        "status": { "type": "string", "enum": ["open", "reviewing", "resolved", "dismissed"] },
+        "resolutionNote": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "levelId", "category", "message", "status", "createdAt", "updatedAt"]
+    },
+    "LevelConfig": {
+      "title": "LevelConfig",
+      "description": "Admin-controlled live-ops override for any of the 67 levels.",
+      "type": "object",
+      "properties": {
+        "levelId": { "type": "number" },
+        "enabled": { "type": "boolean" },
+        "bonusHint": { "type": "string", "maxLength": 200 },
+        "note": { "type": "string", "maxLength": 160 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["levelId", "enabled", "bonusHint", "note", "updatedBy", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only moderation and administration action record.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorRole": { "type": "string", "enum": ["moderator", "admin"] },
+        "action": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "summary": { "type": "string", "minLength": 3, "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "actorRole", "action", "targetId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private PII account docs readable only by owner or admin."
+    },
+    "/users/{userId}/progress/{saveId}": {
+      "schema": { "$ref": "#/entities/PlayerProgress" },
+      "description": "Private owner cloud save synced on milestone clears."
+    },
+    "/roles/{userId}": {
+      "schema": { "$ref": "#/entities/RoleAssignment" },
+      "description": "Server-trusted RBAC role table managed exclusively by admins."
+    },
+    "/players/{playerId}": {
+      "schema": { "$ref": "#/entities/PublicPlayer" },
+      "description": "Public PII-free leaderboard profiles bounded to safe score ranges."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/LevelReport" },
+      "description": "Player bug/feedback reports with owner read and moderator/admin triage."
+    },
+    "/levelConfig/{levelId}": {
+      "schema": { "$ref": "#/entities/LevelConfig" },
+      "description": "Live-ops level configuration controlled exclusively by admins."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable moderation/admin audit log."
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "appId": "com.brainrotgauntlet.game",
+  "appName": "Brainrot Gauntlet",
+  "webDir": "dist",
+  "backgroundColor": "#F5F6F8",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 900,
+      "backgroundColor": "#1D4ED8",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "LIGHT",
+      "backgroundColor": "#F5F6F8"
+    }
+  }
+}
